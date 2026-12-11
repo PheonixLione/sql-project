@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A four-chapter analysis of digital wallet payment reliability, growth, merchants, and user engagement.">
+    <title>Digital Wallet &amp; Merchant Payment Flow SQL Analysis</title>
+    <link rel="icon" href="data:,">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" defer></script>
+    <style>
+        :root {
+            color-scheme: light;
+            --page: #f8fafc;
+            --ink: #0f172a;
+            --body: #334155;
+            --muted: #475569;
+            --border: #e2e8f0;
+            --teal: #0f766e;
+            --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--font); }
+        .masthead { background: #fff; border-bottom: 1px solid var(--border); }
+        .shell { width: min(1088px, calc(100% - 48px)); margin-inline: auto; }
+        .title { max-width: 18ch; font-size: clamp(2rem, 5vw, 3.75rem); line-height: 1.06; letter-spacing: -.055em; font-weight: 720; }
+        .eyebrow { color: var(--teal); font-size: .75rem; line-height: 1.5; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .summary { max-width: 66ch; color: var(--body); font-size: 1rem; line-height: 1.65; }
+        .method {
+            width: min(100%, 235px);
+            border: 1px solid #cbd5e1;
+            border-radius: .6rem;
+            background: #fff;
+            padding: .65rem .75rem;
+            color: var(--ink);
+            font: inherit;
+        }
+        .method:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+        .card { border: 1px solid var(--border); border-radius: 1rem; background: #fff; }
+        .kpi-number { font-size: clamp(1.7rem, 3.5vw, 2.55rem); letter-spacing: -.055em; font-weight: 680; line-height: 1.15; font-variant-numeric: tabular-nums; }
+        .finding { color: var(--ink); font-size: clamp(1.45rem, 3.4vw, 2.1rem); font-weight: 690; line-height: 1.18; letter-spacing: -.035em; }
+        .takeaway { max-width: 80ch; color: var(--body); font-size: .99rem; line-height: 1.7; }
+        .chart-frame { min-width: 0; border-top: 1px solid var(--border); padding-top: 1.15rem; }
+        .plot { position: relative; min-width: 0; height: 280px; }
+        .reliability-plot { height: 340px; }
+        .engagement-plot { height: 180px; }
+        details { border-top: 1px solid var(--border); }
+        summary { display: inline-block; cursor: pointer; color: var(--teal); font-weight: 680; font-size: .875rem; list-style: none; border-radius: .2rem; }
+        summary::-webkit-details-marker { display: none; }
+        summary::before { content: "+"; display: inline-block; width: 1.25em; font-weight: 750; }
+        details[open] > summary::before { content: "−"; }
+        pre { max-width: 100%; overflow: auto; background: #f1f5f9; color: var(--body); padding: 1rem; border-radius: .6rem; font-size: .78rem; line-height: 1.6; }
+        [hidden] { display: none !important; }
+        @media (max-width: 639px) {
+            .shell { width: calc(100% - 32px); }
+            .plot { height: 255px; }
+            .reliability-plot { height: 340px; }
+            .engagement-plot { height: 165px; }
+        }
+    </style>
+</head>
+<body>
+    <header class="masthead">
+        <div class="shell py-8 sm:py-11 lg:py-12">
+            <p id="coverage" class="eyebrow mb-3"></p>
+            <h1 class="title">Digital Wallet &amp; Merchant Payment Flow SQL Analysis</h1>
+            <div class="mt-5 flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
+                <p id="executive-summary" class="summary" aria-live="polite"></p>
+                <div class="w-full shrink-0 sm:w-[195px]">
+                    <label for="payment-method" class="mb-1.5 block text-sm font-semibold text-slate-700">Payment Method</label>
+                    <select id="payment-method" class="method" disabled>
+                        <option value="0">All</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="shell pb-12 pt-6 sm:pt-8">
+        <p id="load-status" role="status" class="card px-5 py-4 text-sm text-slate-700">Loading transaction analysis…</p>
+        <div id="report" hidden>
+            <section aria-label="Payment overview">
+                <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+                    <div class="card px-5 py-4 sm:px-6 sm:py-5">
+                        <dt class="text-sm font-semibold text-slate-600">Total Successful Volume</dt>
+                        <dd id="kpi-success-volume" class="kpi-number mt-2 text-teal-800"></dd>
+                        <dd id="kpi-success-detail" class="mt-2 text-xs leading-relaxed text-slate-600"></dd>
+                    </div>
+                    <div class="card px-5 py-4 sm:px-6 sm:py-5">
+                        <dt class="text-sm font-semibold text-slate-600">Overall Success Rate</dt>
+                        <dd id="kpi-success-rate" class="kpi-number mt-2"></dd>
+                        <dd id="kpi-rate-detail" class="mt-2 text-xs leading-relaxed text-slate-600"></dd>
+                    </div>
+                    <div class="card px-5 py-4 sm:px-6 sm:py-5">
+                        <dt class="text-sm font-semibold text-slate-600">Lost Volume (Failed/Pending)</dt>
+                        <dd id="kpi-lost-volume" class="kpi-number mt-2"></dd>
+                        <dd id="kpi-lost-detail" class="mt-2 text-xs leading-relaxed text-slate-600"></dd>
+                    </div>
+                </dl>
+                <p class="mt-3 text-xs leading-relaxed text-slate-600">Amounts use the CSV’s product amounts with a $ prefix. Pending payments are included in lost or pending volume.</p>
+            </section>
+
+            <div class="mt-6 grid gap-5 sm:mt-8 sm:gap-6">
+                <section class="card min-w-0 p-5 sm:p-7 lg:p-8" aria-labelledby="reliability-heading">
+                    <p class="eyebrow mb-2">Where is the platform losing money to failed/pending payments?</p>
+                    <h2 id="reliability-heading" class="finding"></h2>
+                    <p id="reliability-takeaway" class="takeaway mt-2.5"></p>
+                    <figure class="chart-frame mt-5">
+                        <figcaption id="reliability-caption" class="mb-3 text-sm font-semibold text-slate-700"></figcaption>
+                        <div class="plot reliability-plot"><canvas id="reliability-chart" role="img" aria-labelledby="reliability-caption"></canvas></div>
+                        <p class="mt-2 text-xs leading-relaxed text-slate-600">Rates are shares of payment attempts. Lost amounts combine failed and pending payments.</p>
+                    </figure>
+                    <details class="mt-4 pt-3"><summary>View SQL Query</summary><pre class="mt-3"><code id="reliability-sql"></code></pre></details>
+                </section>
+
+                <section class="card min-w-0 p-5 sm:p-7 lg:p-8" aria-labelledby="growth-heading">
+                    <p class="eyebrow mb-2">How is monthly successful payment volume trending?</p>
+                    <h2 id="growth-heading" class="finding"></h2>
+                    <p id="growth-takeaway" class="takeaway mt-2.5"></p>
+                    <figure class="chart-frame mt-5">
+                        <figcaption id="growth-caption" class="mb-3 text-sm font-semibold text-slate-700">Successful payment volume by month</figcaption>
+                        <div class="plot"><canvas id="growth-chart" role="img" aria-labelledby="growth-caption"></canvas></div>
+                        <p id="growth-partial-note" class="mt-2 text-xs leading-relaxed text-slate-600" hidden>Dashed segments touch a partial month. Growth rates compare complete months.</p>
+                    </figure>
+                    <details class="mt-4 pt-3"><summary>View SQL Query</summary><pre class="mt-3"><code id="growth-sql"></code></pre></details>
+                </section>
+
+                <section class="card min-w-0 p-5 sm:p-7 lg:p-8" aria-labelledby="merchants-heading">
+                    <p class="eyebrow mb-2">Which categories and top 3 merchants drive the most revenue?</p>
+                    <h2 id="merchants-heading" class="finding"></h2>
+                    <p id="merchants-takeaway" class="takeaway mt-2.5"></p>
+                    <figure class="chart-frame mt-5">
+                        <figcaption id="merchants-caption" class="mb-1 text-sm font-semibold text-slate-700">Successful volume by category and top three merchant brands</figcaption>
+                        <p class="mb-1 text-xs leading-relaxed text-slate-600">Hover or tap a segment to see the merchant and amount.</p>
+                        <div id="merchants-plot" class="plot"><canvas id="merchants-chart" role="img" aria-labelledby="merchants-caption"></canvas></div>
+                        <div class="sr-only">
+                            <table>
+                                <caption>Top merchants by category and rank</caption>
+                                <thead><tr><th scope="col">Category</th><th scope="col">Rank</th><th scope="col">Merchant</th><th scope="col">Successful volume</th></tr></thead>
+                                <tbody id="merchants-table"></tbody>
+                            </table>
+                        </div>
+                    </figure>
+                    <details class="mt-4 pt-3"><summary>View SQL Query</summary><pre class="mt-3"><code id="merchants-sql"></code></pre></details>
+                </section>
+
+                <section class="card min-w-0 p-5 sm:p-7 lg:p-8" aria-labelledby="engagement-heading">
+                    <p class="eyebrow mb-2">How valuable are repeat customers compared to one-time buyers?</p>
+                    <h2 id="engagement-heading" class="finding"></h2>
+                    <p id="engagement-takeaway" class="takeaway mt-2.5"></p>
+                    <figure class="chart-frame mt-5">
+                        <figcaption id="engagement-caption" class="mb-3 text-sm font-semibold text-slate-700">Average attempted spend per buyer</figcaption>
+                        <div class="plot engagement-plot"><canvas id="engagement-chart" role="img" aria-labelledby="engagement-caption"></canvas></div>
+                        <p class="mt-2 text-xs leading-relaxed text-slate-600">Buyer groups use all attempts in the selected view. Attempted spend includes successful, failed, and pending payments.</p>
+                    </figure>
+                    <details class="mt-4 pt-3"><summary>View SQL Query</summary><pre class="mt-3"><code id="engagement-sql"></code></pre></details>
+                </section>
+            </div>
+            <footer class="mt-6 text-xs leading-relaxed text-slate-600">
+                Dataset · <a class="font-semibold text-teal-800 underline underline-offset-2" href="https://www.kaggle.com/datasets/harunrai/digital-wallet-transactions">Digital Wallet Transactions on Kaggle</a>
+            </footer>
+        </div>
+    </main>
+
+    <script>
+        const element = (id) => document.getElementById(id);
+        const display = (id, value) => { element(id).textContent = value; };
+        const integer = new Intl.NumberFormat("en", {maximumFractionDigits: 0});
+        const amount = new Intl.NumberFormat("en", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const compact = new Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 2});
+        const decimal = new Intl.NumberFormat("en", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const oneDecimal = new Intl.NumberFormat("en", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+        const roundedCompact = new Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 0});
+        let amountSymbol = "";
+        const exactMoney = (value) => amountSymbol + amount.format(value);
+        const wholeMoney = (value) => amountSymbol + integer.format(value);
+        const compactMoney = (value) => amountSymbol + (value >= 1000000 ? compact : roundedCompact).format(value);
+        const share = (value) => value === null ? "—" : oneDecimal.format(value) + "%";
+        const month = new Intl.DateTimeFormat("en", {month: "short", year: "numeric", timeZone: "UTC"});
+        const longMonth = new Intl.DateTimeFormat("en", {month: "long", year: "numeric", timeZone: "UTC"});
+        const date = new Intl.DateTimeFormat("en", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"});
+        const percent = (value) => value === null ? "—" : `${decimal.format(value)}%`;
+        const axisPercent = (value) => `${value}%`;
+        const teal = "#0f766e";
+        const shades = [teal, "#41958d", "#8bc5ba"];
+
+        function story(chapter, heading, takeaway) {
+            display(`${chapter}-heading`, heading);
+            display(`${chapter}-takeaway`, takeaway);
+        }
+
+        function chart(chapter, type, data, scales, tooltip, options = {}) {
+            const canvas = element(`${chapter}-chart`);
+            Chart.getChart(canvas)?.destroy();
+            new Chart(canvas, {
+                type, data,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales,
+                    ...options,
+                    plugins: {
+                        legend: {display: false},
+                        tooltip: {callbacks: tooltip},
+                        ...options.plugins,
+                    },
+                },
+            });
+        }
+
+        function valueAxis(format) {
+            return {
+                beginAtZero: true,
+                ticks: {callback: (value) => format(value), maxTicksLimit: 6},
+                grid: {color: "#e2e8f0"},
+                border: {display: false},
+            };
+        }
+
+        function categoryAxis() {
+            return {
+                ticks: {autoSkip: false, font: {size: 11}},
+                grid: {display: false},
+                border: {display: false},
+            };
+        }
+
+        function renderReliability(segment) {
+            const rows = segment.reliability;
+            const overall = rows.find((row) => row.breakdown === "overall");
+            const methods = rows.filter((row) => row.breakdown === "method");
+            const devices = rows.filter((row) => row.breakdown === "device")
+                .sort((a, b) => b.failure_rate - a.failure_rate || a.segment.localeCompare(b.segment));
+            const selected = segment.payment_method;
+
+            display("kpi-success-volume", compactMoney(overall.successful_volume));
+            element("kpi-success-volume").title = exactMoney(overall.successful_volume);
+            display("kpi-success-detail", `${integer.format(overall.successful_attempts)} payments completed`);
+            display("kpi-success-rate", percent(overall.success_rate));
+            display("kpi-rate-detail", `Of ${integer.format(overall.attempts)} payment attempts`);
+            display("kpi-lost-volume", compactMoney(overall.lost_volume));
+            element("kpi-lost-volume").title = exactMoney(overall.lost_volume);
+            display("kpi-lost-detail", `${compactMoney(overall.failed_volume)} failed · ${compactMoney(overall.pending_volume)} pending`);
+
+            const topMethod = methods[0];
+            const nextMethod = methods[1];
+            const lowestMethod = methods.at(-1);
+            const topDevice = devices[0];
+            const lowestDevice = devices.at(-1);
+            const methodFinding = !selected && methods.length >= 3
+                ? `${topMethod.segment} and ${nextMethod.segment} had non-success rates of ${percent(topMethod.non_success_rate)} and ${percent(nextMethod.non_success_rate)}, compared with ${percent(lowestMethod.non_success_rate)} for ${lowestMethod.segment}.`
+                : `${percent(overall.failure_rate)} of ${selected ?? "all"} attempts failed and ${percent(overall.pending_rate)} were pending.`;
+            let deviceFinding = "There were no device results in this view.";
+            if (devices.length > 1) {
+                deviceFinding = topDevice.failure_rate === lowestDevice.failure_rate
+                    ? `All devices had the same failure rate at ${percent(topDevice.failure_rate)}.`
+                    : `${topDevice.segment} had the highest failure rate at ${percent(topDevice.failure_rate)}, compared with ${percent(lowestDevice.failure_rate)} on ${lowestDevice.segment}.`;
+            } else if (topDevice) {
+                deviceFinding = `${topDevice.segment} had a failure rate of ${percent(topDevice.failure_rate)}.`;
+            }
+            story("reliability",
+                `${compactMoney(overall.lost_volume)} of ${compactMoney(overall.gross_volume)} in attempted payments failed or stayed pending`,
+                `${methodFinding} ${deviceFinding}`);
+            display("executive-summary",
+                `${percent(overall.success_rate)} of payment attempts succeeded, with ${compactMoney(overall.lost_volume)} in failed or pending volume${selected ? " on " + selected : ""}.`);
+
+            display("reliability-caption", selected
+                ? `Failed and pending rates for ${selected} and its devices`
+                : "Failed and pending rates by payment method and device");
+            const bars = [...methods, ...devices];
+            chart("reliability", "bar", {
+                labels: bars.map((row) => [row.segment, `${compactMoney(row.lost_volume)} failed or pending`]),
+                datasets: [
+                    {
+                        label: "Failed",
+                        data: bars.map((row) => row.failure_rate),
+                        backgroundColor: teal,
+                        maxBarThickness: 17,
+                    },
+                    {
+                        label: "Pending",
+                        data: bars.map((row) => row.pending_rate),
+                        backgroundColor: shades[2],
+                        maxBarThickness: 17,
+                    },
+                ],
+            }, {x: {...valueAxis(axisPercent), stacked: true}, y: {...categoryAxis(), stacked: true}}, {
+                title: ([{dataIndex}]) => bars[dataIndex].segment,
+                label: ({datasetIndex, dataIndex}) => {
+                    const row = bars[dataIndex];
+                    return datasetIndex === 0
+                        ? `Failed: ${percent(row.failure_rate)} · ${exactMoney(row.failed_volume)}`
+                        : `Pending: ${percent(row.pending_rate)} · ${exactMoney(row.pending_volume)}`;
+                },
+                footer: ([{dataIndex}]) => {
+                    const row = bars[dataIndex];
+                    return `Combined: ${percent(row.non_success_rate)} · ${exactMoney(row.lost_volume)}`;
+                },
+            }, {
+                indexAxis: "y",
+                interaction: {mode: "index", axis: "y", intersect: false},
+                plugins: {legend: {
+                    display: true, position: "top", align: "start", onClick: () => {},
+                    labels: {boxWidth: 10, boxHeight: 8, padding: 12},
+                }},
+            });
+        }
+
+        function renderGrowth(rows) {
+            const full = rows.filter((row) => !row.is_partial);
+            const latest = rows.filter((row) => row.mom_growth_pct !== null).at(-1);
+            const peak = full.reduce((best, row) => !best || row.successful_volume > best.successful_volume ? row : best, null);
+            const partial = rows.filter((row) => row.is_partial);
+            element("growth-partial-note").hidden = !partial.length;
+
+            let heading = "Successful payment volume by month";
+            if (latest) {
+                const change = latest.mom_growth_pct;
+                const direction = change > 0 ? `rose ${percent(change)}` : change < 0 ? `fell ${percent(-change)}` : "held steady";
+                heading = `Successful volume ${direction} in ${longMonth.format(new Date(latest.month))}`;
+            }
+            const rangeFinding = peak
+                ? `Full months ranged from ${compactMoney(Math.min(...full.map((row) => row.successful_volume)))} to ${compactMoney(peak.successful_volume)}, peaking in ${longMonth.format(new Date(peak.month))}.`
+                : "The available monthly totals cover partial months.";
+            const partialLabel = partial.map((row) =>
+                `${month.format(new Date(row.month))} (${compactMoney(row.successful_volume)})`).join(" and ");
+            const comparisonNote = partial.length
+                ? `${partialLabel} cover${partial.length === 1 ? "s" : ""} partial months, so compare full months to assess growth.`
+                : "Month-over-month growth compares consecutive full months.";
+            story("growth", heading, `${rangeFinding} ${comparisonNote}`);
+
+            const monthlyAxis = categoryAxis();
+            monthlyAxis.ticks.autoSkip = true;
+            monthlyAxis.ticks.maxTicksLimit = 13;
+            monthlyAxis.ticks.maxRotation = 0;
+            chart("growth", "line", {
+                labels: rows.map((row) => month.format(new Date(row.month))),
+                datasets: [{
+                    data: rows.map((row) => row.successful_volume),
+                    borderColor: teal,
+                    backgroundColor: teal,
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    pointBackgroundColor: rows.map((row) => row.is_partial ? "#fff" : teal),
+                    segment: {
+                        borderDash: ({p0DataIndex, p1DataIndex}) =>
+                            rows[p0DataIndex].is_partial || rows[p1DataIndex].is_partial ? [5, 4] : undefined,
+                    },
+                }],
+            }, {x: monthlyAxis, y: valueAxis(compactMoney)}, {
+                label: ({dataIndex}) => {
+                    const row = rows[dataIndex];
+                    const lines = [
+                        `Successful volume: ${exactMoney(row.successful_volume)}`,
+                        `Successful payments: ${integer.format(row.successful_attempts)}`,
+                    ];
+                    if (row.is_partial) lines.push("Partial month");
+                    if (row.mom_growth_pct !== null) lines.push(`Month over month: ${percent(row.mom_growth_pct)}`);
+                    return lines;
+                },
+            }, {interaction: {mode: "index", intersect: false}});
+        }
+
+        function renderMerchants(rows) {
+            const byCategory = Map.groupBy(rows, (row) => row.product_category);
+            const categories = [...byCategory.keys()];
+            const rankedRows = [1, 2, 3].map((rank) =>
+                categories.map((category) => byCategory.get(category).find((row) => row.merchant_rank === rank)));
+            const categoryTotals = categories.map((category) => byCategory.get(category)[0].category_revenue);
+            const otherVolume = categories.map((category, index) => {
+                const displayedVolume = byCategory.get(category).reduce((sum, row) => sum + row.total_revenue, 0);
+                return Math.round((categoryTotals[index] - displayedVolume) * 100) / 100;
+            });
+
+            const leader = rows[0];
+            if (leader) {
+                const runnerUp = categories[1] ? byCategory.get(categories[1])[0] : null;
+                const smallest = categories.at(-1);
+                const categoryFinding = runnerUp
+                    ? `${runnerUp.product_category} followed at ${compactMoney(runnerUp.category_revenue)}, and ${smallest} had the lowest category total at ${compactMoney(categoryTotals.at(-1))}.`
+                    : `All ${compactMoney(leader.category_revenue)} in completed payments came from ${leader.product_category}.`;
+                story("merchants",
+                    `${leader.product_category} led at ${compactMoney(leader.category_revenue)} in successful payments`,
+                    `${categoryFinding} ${leader.merchant_name} led ${leader.product_category} brands at ${compactMoney(leader.total_revenue)}.`);
+            } else {
+                story("merchants", "No merchants recorded a successful payment",
+                    "The ranking uses completed payments. There are no completed merchant payments in this view.");
+            }
+
+            element("merchants-plot").style.height = `${Math.max(145, categories.length * 32 + 68)}px`;
+            const tableRows = rows.map((row) => {
+                const tr = document.createElement("tr");
+                [row.product_category, row.merchant_rank, row.merchant_name, exactMoney(row.total_revenue)]
+                    .forEach((value) => { tr.insertCell().textContent = value; });
+                return tr;
+            });
+            element("merchants-table").replaceChildren(...tableRows);
+
+            chart("merchants", "bar", {
+                labels: categories.map((category, index) => [category, compactMoney(categoryTotals[index])]),
+                datasets: [
+                    ...rankedRows.map((entries, index) => ({
+                        label: ["1st brand", "2nd brand", "3rd brand"][index],
+                        data: entries.map((entry) => entry?.total_revenue ?? 0),
+                        backgroundColor: shades[index],
+                        maxBarThickness: 12,
+                    })),
+                    {
+                        label: "Other brands",
+                        data: otherVolume,
+                        backgroundColor: "#cbd5e1",
+                        maxBarThickness: 12,
+                    },
+                ],
+            }, {x: {...valueAxis(compactMoney), stacked: true}, y: {...categoryAxis(), stacked: true}}, {
+                title: ([{dataIndex}]) => categories[dataIndex],
+                label: ({datasetIndex, dataIndex, raw}) => {
+                    const row = rankedRows[datasetIndex]?.[dataIndex];
+                    return `${row?.merchant_name ?? "Other brands"} · ${exactMoney(raw)}`;
+                },
+                footer: ([{dataIndex}]) => `Category total: ${exactMoney(categoryTotals[dataIndex])}`,
+            }, {
+                indexAxis: "y",
+                plugins: {legend: {
+                    display: categories.length > 0, position: "top", align: "start", onClick: () => {},
+                    labels: {boxWidth: 10, boxHeight: 8, padding: 13},
+                }},
+            });
+        }
+
+        function renderEngagement(rows) {
+            const single = rows.find((row) => row.cohort === "One-Time Buyers");
+            const repeat = rows.find((row) => row.cohort === "Repeat Buyers");
+            if (single && repeat) {
+                const heading = single.avg_spend_per_user > 0
+                    ? `Repeat buyers average ${decimal.format(repeat.avg_spend_per_user / single.avg_spend_per_user)}× as much attempted spend per user`
+                    : "Attempted spend per user by buyer group";
+                story("engagement", heading,
+                    `${share(single.user_share_pct)} (${integer.format(single.users)} users) made one payment attempt, averaging ${wholeMoney(single.avg_spend_per_user)} per user. The ${share(repeat.user_share_pct)} who made repeat attempts (${integer.format(repeat.users)} users) generated ${share(repeat.volume_share_pct)} (${compactMoney(repeat.gross_volume)}) of gross attempted volume and averaged ${wholeMoney(repeat.avg_spend_per_user)} each.`);
+            } else {
+                const group = rows[0];
+                const detail = group
+                    ? `${group.cohort} averaged ${wholeMoney(group.avg_spend_per_user)} in attempted spend per user.`
+                    : "There are no payment attempts in this view.";
+                story("engagement", "Attempted spend per buyer in this view",
+                    `${detail} Comparing one-time and repeat buyers requires users in both groups.`);
+            }
+            chart("engagement", "bar", {
+                labels: rows.map((row) => [row.cohort, `${share(row.user_share_pct)} of users`]),
+                datasets: [{
+                    data: rows.map((row) => row.avg_spend_per_user),
+                    backgroundColor: rows.map((row) => row.cohort === "Repeat Buyers" ? teal : shades[2]),
+                    borderRadius: 4,
+                    maxBarThickness: 22,
+                }],
+            }, {x: valueAxis(compactMoney), y: categoryAxis()}, {
+                label: ({dataIndex}) => {
+                    const row = rows[dataIndex];
+                    return [
+                        `Average per user: ${exactMoney(row.avg_spend_per_user)}`,
+                        `${integer.format(row.users)} users · ${share(row.user_share_pct)} of users`,
+                        `${exactMoney(row.gross_volume)} · ${share(row.volume_share_pct)} of gross volume`,
+                    ];
+                },
+            }, {indexAxis: "y"});
+        }
+
+        function render(data, index) {
+            const segment = data.segments[index];
+            const method = segment.payment_method;
+            const filterSql = method
+                ? `SET wallet.payment_method = '${method.replaceAll("'", "''")}';`
+                : "RESET wallet.payment_method;";
+            for (const [chapter, sql] of Object.entries(data.queries)) {
+                display(`${chapter}-sql`, `${filterSql}\n\n${sql}`);
+            }
+            renderReliability(segment);
+            renderGrowth(segment.growth);
+            renderMerchants(segment.merchants);
+            renderEngagement(segment.engagement);
+        }
+
+        async function initialize() {
+            try {
+                const response = await fetch("./dashboard_data.json");
+                if (!response.ok) throw new Error(`Dashboard data returned HTTP ${response.status}.`);
+                const data = await response.json();
+                amountSymbol = data.amount_symbol ?? "";
+                if (typeof Chart === "undefined") throw new Error("Chart.js could not load. Check your internet connection and refresh.");
+                Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+                Chart.defaults.color = "#475569";
+                display("coverage", `${date.format(new Date(data.coverage.first_date))} – ${date.format(new Date(data.coverage.last_date))}`);
+
+                const filter = element("payment-method");
+                filter.replaceChildren(...data.segments.map((segment, index) =>
+                    new Option(segment.payment_method ?? "All", index)));
+                filter.addEventListener("change", () => render(data, Number(filter.value)));
+                element("report").hidden = false;
+                render(data, 0);
+                filter.disabled = false;
+                element("load-status").hidden = true;
+            } catch (error) {
+                element("report").hidden = true;
+                display("load-status", location.protocol === "file:"
+                    ? "Serve the project folder with python -m http.server 8000, then open http://localhost:8000."
+                    : `Could not load the report. ${error.message}`);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+    </script>
+</body>
+</html>
