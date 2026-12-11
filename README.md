@@ -1,5 +1,7 @@
 # Digital Wallet & Merchant Payment Flow SQL Analysis
 
+[View the live dashboard](https://pheonixlione.github.io/sql-project/)
+
 I wanted to see where wallet payments fail and what drives payment volume. I cleaned 5,000 payment attempts with Python, loaded them into PostgreSQL, and used four SQL queries to build a dashboard you can filter by payment method. [Source data on Kaggle](https://www.kaggle.com/datasets/harunrai/digital-wallet-transactions)
 
 ## Database schema
